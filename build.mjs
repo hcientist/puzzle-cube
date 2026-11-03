@@ -207,7 +207,7 @@ const PRINT_CSS = `
   header.top{padding-top:0}
   a{color:#000;text-decoration:none}
   h2{break-after:avoid;margin-top:1.4rem;border-top:1.5px solid #000}
-  h3,h4{break-after:avoid}
+  h3,h4,.goal{break-after:avoid}
   .case,.algbox,figure,.figs,.note,table.cheat tr{break-inside:avoid}
   .lbl{display:inline}
   .s-x{fill:url(#hatch)}
@@ -217,22 +217,25 @@ const PRINT_CSS = `
   .cube.iso{width:112px}.cube.top{width:110px}.move .cube.iso{width:88px}
   .case.pic .cube.iso{width:150px}
   .mini{width:2.5rem}
-  body.cheat-only .mini{display:none!important}
+  /* The cheat sheet leaves out move diagrams in every print, to keep it to one page. */
+  table.cheat .mini{display:none!important}
+  body.show-moves table.cheat .alg{gap:.3rem;align-items:center}
   figcaption{color:#000}
   .pagebreak{break-before:page}
   #cheat{break-before:page}
   body.cheat-only main > :not(#cheat){display:none!important}
   body.cheat-only #cheat{break-before:auto}
-  body.goldfish-on .goldfish{display:block;break-before:page;break-after:page}
-  .gf-blank{height:1px}
+  body.goldfish-on .goldfish{display:block;break-before:page}
+  /* Breaks go before elements only: Firefox doesn't merge a break-after with the next break-before. */
+  .gf-break{break-before:page}
   .goldfish .move .cube.iso{width:120px}`;
 // Prefix every selector with html.paginating (:root becomes html.paginating itself).
 const PAGINATING_CSS = PRINT_CSS.replace(/([^{}]+)\{/g, (m, sel) => sel.split(',').map(x => {
   x = x.trim();
   return x.startsWith(':root') ? 'html.paginating' + x.slice(5) : 'html.paginating ' + x;
 }).join(',') + '{') +
-  // Narrowest common page: A4 width (Letter is shorter, so heights use Letter), less the @page margins.
-  '\nhtml.paginating main{width:184mm;max-width:none;margin:0;padding:0}';
+  // The printable width of the chosen paper, set by the goldfish script.
+  '\nhtml.paginating main{width:var(--gf-width);max-width:none;margin:0;padding:0}';
 
 // Step 3+ orientation: yellow on top, green in front, orange on the right (red on the left)
 const html = `<!doctype html>
@@ -366,6 +369,10 @@ details.options summary{cursor:pointer;font-weight:600}
 .legend svg{width:28px;height:28px}
 .legend .rot{font-size:.8rem;padding:.15rem .45rem;margin-left:.1rem;white-space:nowrap}
 .hint{font-size:.88rem;color:var(--muted);margin:.4rem 0 .2rem}
+.page-opts{display:flex;flex-wrap:wrap;gap:.2rem 1.4rem;margin:.1rem 0 .2rem 1.6rem;font-size:.95rem}
+p.page-opts{display:block;margin-top:.2rem}
+.page-opts label{white-space:nowrap;margin-left:.4rem}
+body:not(.goldfish-on):not(.booklet-on) .page-opts{display:none}
 .arr{fill:none;stroke:var(--arrow);stroke-width:3.2;stroke-linecap:round;stroke-linejoin:round}
 .arr-h{fill:var(--arrow)}
 .arr.ctr{stroke-width:2.6}
@@ -375,6 +382,22 @@ details.options summary{cursor:pointer;font-weight:600}
 @page{margin:14mm 13mm}
 @media print{
 ${PRINT_CSS}
+}
+/* Built just before printing. Kept off-screen rather than display:none and laid out at once: Firefox
+   prints move diagrams (SVG <use>) only if they were laid out before it copied the page. */
+#booklet-sheets{position:absolute;top:0;left:-10000px}
+@media print{
+  body.booklet-print main{display:none!important}
+  body.booklet-print #booklet-sheets{position:static}
+  .bk-sheet{display:flex;height:var(--bk-h);overflow:hidden;break-after:page}
+  .bk-sheet:last-child{break-after:auto}
+  .bk-page{flex:none;width:var(--bk-w);height:var(--bk-h);overflow:hidden}
+  .bk-page:first-child{padding-right:var(--bk-gutter)}
+  .bk-page:last-child{padding-left:var(--bk-gutter)}
+  /* Each page is laid out at the full page width, then shrunk to fit its half of the sheet. */
+  .bk-body{width:var(--gf-width);zoom:var(--bk-zoom)}
+  .bk-body > :first-child,.bk-body > :first-child > :first-child{margin-top:0}
+  #booklet-sheets *{break-before:auto!important;break-after:auto!important}
 }
 ${PAGINATING_CSS}
 </style>
@@ -416,7 +439,13 @@ ${PAGINATING_CSS}
     <label class="check"><input type="checkbox" id="show-moves"> <span>Show a small diagram under each move in the sequences, like the ones in "Reading the moves". Not shown on the printed cheat sheet, to keep it to one page.</span></label>
   </fieldset>
   <fieldset class="opt-group"><legend>Printing</legend>
-    <label class="check"><input type="checkbox" id="goldfish"> <span><b>Goldfish pages</b>: when printing the guide, leave page 2 blank and make every later even page a reminder of what the move letters mean, so it sits on the back of each sheet (double-sided) or facing each page (in a binder). Works with or without move diagrams. Sized for Letter or A4 at 100% scale.</span></label>
+    <label class="check"><input type="checkbox" id="goldfish"> <span><b>Goldfish pages</b>: when printing the guide, keep pages 1 to 3 as the guide, then make every even page from page 4 up to the cheat sheet a reminder of what the move letters mean, so it sits on the back of each sheet (double-sided) or facing each page (in a binder). Works with or without move diagrams.</span></label>
+    <label class="check"><input type="checkbox" id="booklet"> <span><b>Booklet</b>: shrink each page to about 60% and print two side by side on each landscape sheet, in the order that lets the stack fold in half into a booklet. Print double-sided, flipping on the short edge, then fold. Blank pages are added at the end to make a multiple of 4. With goldfish pages too, each reminder faces a page of the guide.</span></label>
+    <div class="page-opts">
+      <span>Paper: <label><input type="radio" name="paper" value="letter"> Letter</label> <label><input type="radio" name="paper" value="a4"> A4</label></span>
+      <span>Margins: <label><input type="radio" name="margins" value="standard"> Standard (½ inch)</label> <label><input type="radio" name="margins" value="narrow"> Narrow (¼ inch)</label></span>
+    </div>
+    <p class="hint page-opts">Goldfish pages and booklets are planned for this paper and these margins at 100% scale. The print dialog starts with them; if you change the paper, margins or scale there, change them here too.</p>
     <label class="check"><input type="checkbox" id="print-color"> <span>Print in color. Leave this off for black-and-white printers; yellow then prints as gray.</span></label>
   </fieldset>
 </details>
@@ -452,7 +481,7 @@ ${PAGINATING_CSS}
 <section id="notation">
 <h2>Reading the moves</h2>
 <p>Hold the cube with one face toward you. Each letter names a face to turn a quarter turn <b>clockwise, as if you were looking straight at that face</b>.</p>
-<div class="notation">${['R', 'L', 'U', 'D', 'F', 'B'].map(moveFig).join('')}</div>
+<div class="notation">${['R', 'L', 'U', 'D', 'F'].map(moveFig).join('')}</div>
 <ul>
   <li>A letter with an apostrophe, like <kbd>R'</kbd>, means turn that face a quarter turn <b>counter-clockwise</b>.</li>
   <li>A letter with a 2, like <kbd>U2</kbd>, means turn it twice (a half turn). The direction doesn't matter.</li>
@@ -482,6 +511,7 @@ ${PAGINATING_CSS}
 <h2><span class="n">2</span>White corners</h2>
 <p class="goal">Goal: the whole white face done, and the top row of every side matching its center.</p>
 <div class="figs">${fig(iso({ U: 'WWW WWW WWW', F: 'GGG xGx xxx', R: 'RRR xRx xxx' }), 'First layer solved')}</div>
+<div class="note"><strong>Before you start:</strong> the sequence below briefly knocks pieces out of the white layer, so the cube looks messy between repeats. That's expected. Keep going; everything comes back once the corner is in place.</div>
 <p>Keep <b>white on top</b>. Find a white corner in the bottom layer. Its three colors tell you where it belongs: between the two side centers of its other colors.</p>
 <ol>
   <li>Turn the bottom layer until the corner sits directly <b>below</b> its spot.</li>
@@ -489,8 +519,7 @@ ${PAGINATING_CSS}
   <li>Repeat this until the corner is in place with white on top. That takes 1, 3 or 5 repeats.</li>
 </ol>
 <div class="case">${fig(iso({ U: 'WWW WWW WWx', F: 'GGx xGx xxW', R: 'xRR xRx Oxx' }))}
-<div><h4>Corner below its spot</h4>${alg("R' D' R D", '× 1, 3 or 5')}
-<p>The cube looks messy between repeats. Keep going; it comes back.</p></div></div>
+<div><h4>Corner below its spot</h4>${alg("R' D' R D", '× 1, 3 or 5')}</div></div>
 <p><b>White corner already on top but in the wrong spot or twisted?</b> Hold it at the front-right-top and do <kbd>R'</kbd><kbd>D'</kbd><kbd>R</kbd><kbd>D</kbd> once. That drops it into the bottom layer, and you can then insert it as above.</p>
 </section>
 
@@ -544,15 +573,17 @@ ${fig(top({ U: 'xYx YYY xYx' }), '<b>Cross:</b> done; go to step 5.')}
 <section id="s7">
 <h2><span class="n">7</span>Orient the yellow corners</h2>
 <p class="goal">Goal: the solved cube.</p>
+<div class="note"><strong>Before you start:</strong> this step makes the cube look worse before it gets better. Partway through, the lower two layers look scrambled and the top layer is turned out of line. That's expected. Everything falls back into place once every corner is done. Always finish each set of four moves, including the last <kbd>D</kbd>, before checking a corner.</div>
+<p>Hold the cube with yellow on top. Pick one side to be your <b>front face</b>: a side whose <b>front-right-top</b> corner doesn't have yellow facing up yet. Note the color of its center. <b>That side stays your front face until the cube is solved.</b> Don't turn the whole cube at any point in this step. (If every corner already has yellow on top, skip to the last instruction below.)</p>
 <div class="case">${fig(iso({ U: 'xYx YYY xYx', F: 'xxx GGG GGG', R: 'Yxx OOO OOO' }))}
 <div><h4>Twisted corner at the front-right-top</h4>
-<p>Hold the cube with yellow on top and an unsolved corner at the <b>front-right-top</b>. Repeat until yellow faces up on that corner (2 or 4 times):</p>${alg("R' D' R D", '× 2 or 4')}</div></div>
+<p>Repeat until yellow faces up on the corner at the front-right-top (2 or 4 times):</p>${alg("R' D' R D", '× 2 or 4')}</div></div>
 <ol>
-  <li>When that corner is done, turn <b>only the top layer</b> (<kbd>U</kbd>) to bring the next unsolved corner to the front-right-top. Don't turn the whole cube.</li>
+  <li>When that corner is done, turn <b>only the top layer</b> (<kbd>U</kbd>) to bring the next unsolved corner to the front-right-top. Your front face stays the same: don't turn the whole cube.<br>
+  Yes, this is unusual: turning just the top layer moves the top pieces onto the wrong sides, so the cube looks even less solved. That's expected and temporary, and the sequence depends on it. It only works if the front face never changes.</li>
   <li>Repeat <kbd>R'</kbd><kbd>D'</kbd><kbd>R</kbd><kbd>D</kbd> on it until yellow faces up.</li>
-  <li>When all four are done, turn the top layer to line it up. The cube is solved.</li>
+  <li>When all four are done, turn the top layer until its sides line up with the centers. The cube is solved.</li>
 </ol>
-<div class="note"><strong>Don't panic:</strong> the lower two layers look scrambled in the middle of this step. They fix themselves once every corner is done. Always finish each set of four moves, including the last <kbd>D</kbd>, before checking a corner.</div>
 </section>
 
 <section id="picture" class="pagebreak">
@@ -615,43 +646,59 @@ ${fig(top({ U: 'xYx YYY xYx' }), '<b>Cross:</b> done; go to step 5.')}
 </footer>
 </main>
 <script>
+// The cheat sheet prints on the default page, without the paper and margins set for goldfish pages and booklets.
 document.getElementById('print-cheat').addEventListener('click', function () {
   document.body.classList.add('cheat-only');
+  document.getElementById('page-rule').disabled = true;
   window.print();
 });
-window.addEventListener('afterprint', function () { document.body.classList.remove('cheat-only'); });
+window.addEventListener('afterprint', function () {
+  document.body.classList.remove('cheat-only');
+  document.getElementById('page-rule').disabled = false;
+});
 
-// Goldfish pages: lay the guide out as it will print, find where each page ends, and put a
-// copy of the move reminder at every break so it lands on every even page. Page 2 is left blank.
+// Goldfish pages and booklets both lay the guide out on screen as it will print (html.paginating),
+// find where each page ends, and force every break there, so pages land where they were measured.
+// Goldfish pages: a copy of the move reminder goes at every break so it lands on every even page.
+// The first two breaks get none, so pages 1 to 3 are all guide and the reminders start on page 4.
+// They stop at the cheat sheet, which already starts on a new page.
+// Booklet: the pages are built as half-sheet boxes and put two to a landscape sheet in booklet order
+// (last and first, then second and second-to-last, ...), so the printed stack folds into a booklet.
+// Paper and margin sizes in mm, shared with the options below, which also set them as the @page rule.
+var PAPERS = { letter: [215.9, 279.4], a4: [210, 297] };
+var MARGINS = { standard: [14, 13], narrow: [6.35, 6.35] };
 (function () {
-  // Letter height (shorter than A4) less the @page margins, with slack for measuring on screen.
-  var PAGE = 0.94 * (11 * 96 - 28 * 96 / 25.4);
   var tpl = document.getElementById('goldfish-page');
   var main = document.querySelector('main');
   var shown = function (el) { return getComputedStyle(el).display !== 'none'; };
-  var splits = [];
-  var made = 0;
-  function evenPage() {
-    if (made++) return tpl.content.cloneNode(true);
-    var blank = document.createElement('div');
-    blank.className = 'goldfish gf-blank';
-    return blank;
+  var each = function (list, fn) { Array.prototype.forEach.call(list, fn); };
+  var colWidths = new Map();
+  function clear() {
+    main.querySelectorAll('.goldfish').forEach(function (el) { el.remove(); });
+    main.querySelectorAll('.gf-break').forEach(function (el) { el.classList.remove('gf-break'); });
+    var bk = document.getElementById('booklet-sheets');
+    if (bk) bk.remove();
+    document.body.classList.remove('booklet-print');
   }
-  window.addEventListener('beforeprint', function () {
-    if (!document.body.classList.contains('goldfish-on') || document.body.classList.contains('cheat-only')) return;
-    var root = document.documentElement;
-    root.classList.add('paginating');
-    // Units that may start a page: the header, each block (or table row) inside a section, and the footer.
-    // "at" is where a reminder goes before it; a section's first block puts it before the section.
-    var units = [];
+  // Units that may start a page: the header, each block inside a section, and the footer. "at" is
+  // where a reminder goes before it; a section's first block puts it before the section. "tail" marks
+  // the cheat sheet and after. A booklet's pages may also break between table rows and list items.
+  function collect(fine) {
+    var units = [], tail = false;
     Array.prototype.filter.call(main.children, shown).forEach(function (el) {
-      if (el.tagName !== 'SECTION') { units.push({ el: el, at: el }); return; }
+      if (el.id === 'cheat') tail = true;
+      if (el.tagName !== 'SECTION') { units.push({ el: el, at: el, tail: tail }); return; }
       var forced = getComputedStyle(el).breakBefore === 'page';
       Array.prototype.filter.call(el.children, shown).forEach(function (k, i) {
-        var at = i ? k : el;
-        if (k.tagName !== 'TABLE') { units.push({ el: k, at: at, head: /^H[2-4]$/.test(k.tagName), forced: !i && forced }); return; }
-        Array.prototype.forEach.call(k.rows, function (tr, r) {
-          units.push({ el: tr, at: r ? tr : at, head: !!tr.querySelector('th'), forced: !i && !r && forced });
+        var parts = !fine ? [k] : k.tagName === 'TABLE' ? k.rows : /^[UO]L$/.test(k.tagName) ? k.children : [k];
+        // A table split across pages repeats its header row, so rows after it carry that row's height.
+        var thead = k.tagName === 'TABLE' && k.rows[0].querySelector('th') ? k.rows[0] : null;
+        if (fine && k.tagName === 'TABLE') colWidths.set(k, Array.prototype.map.call(k.rows[0].cells, function (c) { return c.getBoundingClientRect().width; }));
+        each(parts, function (p, r) {
+          var head = /^H[2-4]$/.test(p.tagName) || p === thead || p.classList.contains('goal');
+          units.push({ el: p, at: i ? k : el, head: head, forced: !i && !r && forced, tail: tail,
+            last: r > 0 && r === parts.length - 1,
+            lead: thead && p.tagName === 'TR' && p !== thead ? thead.getBoundingClientRect().height : 0 });
         });
       });
     });
@@ -660,36 +707,112 @@ window.addEventListener('afterprint', function () { document.body.classList.remo
       u.top = r.top - (parseFloat(getComputedStyle(u.el).marginTop) || 0);
       u.bottom = r.bottom;
     });
-    root.classList.remove('paginating');
-    made = 0;
-    var start = 0, breaks = [];
+    return units;
+  }
+  // Index of the first unit on each page.
+  function plan(units, page) {
+    var starts = [0];
     for (var i = 1; i < units.length; i++) {
-      if (!units[i].forced && units[i].bottom - units[start].top <= PAGE) continue;
+      var start = starts[starts.length - 1];
+      if (!units[i].forced && units[i].bottom - units[start].top + (units[start].lead || 0) <= page) continue;
       var j = i;
-      // Keep headings (and table header rows) with what follows them.
+      // Keep headings (and table header rows and a step's goal) with what follows them.
       while (!units[i].forced && j - 1 > start && units[j - 1].head) j--;
-      breaks.push(units[j].at);
-      start = j;
+      // Don't leave the last row or item of a table or list on a page by itself.
+      if (j === i && units[i].last && j - 1 > start && !units[j - 1].head) j--;
+      starts.push(j);
     }
-    breaks.forEach(function (at) {
-      if (at.tagName !== 'TR') { at.parentNode.insertBefore(evenPage(), at); return; }
-      // A break inside a table: move the remaining rows to a copy of the table, under a copy of its header row.
-      var table = at.closest('table'), rest = table.cloneNode(false), body = rest.appendChild(document.createElement('tbody'));
-      if (table.rows[0].querySelector('th')) body.appendChild(table.rows[0].cloneNode(true)).className = 'gf-head';
-      splits.push({ from: at.parentNode, rest: rest });
-      while (at) { var next = at.nextElementSibling; body.appendChild(at); at = next; }
-      table.after(evenPage(), rest);
+    return starts;
+  }
+  // Copy a unit into a page inside copies of its section (and table or list), so it is styled as before.
+  // "open" holds the copies already started on this page, outermost first.
+  function place(box, open, el) {
+    var chain = [];
+    for (var a = el.parentNode; a !== main; a = a.parentNode) chain.unshift(a);
+    var parent = box;
+    chain.forEach(function (a, d) {
+      if (!open[d] || open[d].src !== a) {
+        var c = a.cloneNode(false);
+        c.removeAttribute('id');
+        if (a.tagName === 'OL' && el.parentNode === a) c.start = Array.prototype.indexOf.call(a.children, el) + 1;
+        // Fixed column widths, as measured on the whole table: a part of a table would size its own.
+        if (colWidths.has(a)) {
+          c.style.tableLayout = 'fixed';
+          var cols = c.appendChild(document.createElement('colgroup'));
+          colWidths.get(a).forEach(function (w) { cols.appendChild(document.createElement('col')).style.width = w + 'px'; });
+        }
+        open.length = d;
+        open.push({ src: a, el: parent.appendChild(c) });
+        // A table carried over from the page before gets its header row again.
+        var head = a.tagName === 'TBODY' && a.parentNode.rows[0];
+        if (head && head !== el && head.querySelector('th')) c.appendChild(head.cloneNode(true));
+      }
+      parent = open[d].el;
+    });
+    parent.appendChild(el.cloneNode(true));
+  }
+  function booklet(units, starts, goldfish, size) {
+    var pages = starts.map(function (s, n) { return units.slice(s, starts[n + 1]); });
+    var seq = [];
+    pages.forEach(function (p, n) {
+      seq.push(p);
+      if (goldfish && n > 1 && pages[n + 1] && !pages[n + 1][0].tail) seq.push(null);
+    });
+    while (seq.length % 4) seq.push([]);
+    var boxes = seq.map(function (p) {
+      var box = document.createElement('div'), body = box.appendChild(document.createElement('div')), open = [];
+      box.className = 'bk-page';
+      body.className = 'bk-body';
+      if (!p) body.appendChild(tpl.content.cloneNode(true));
+      else p.forEach(function (u) { place(body, open, u.el); });
+      return box;
+    });
+    var bk = document.createElement('div'), n = boxes.length;
+    bk.id = 'booklet-sheets';
+    bk.style.cssText = '--bk-w:' + size.w + 'mm;--bk-h:' + size.h + 'mm;--bk-gutter:' + size.gutter + 'mm;--bk-zoom:' + size.zoom;
+    // Sheet sides, 0-based: (n-1, 0), (1, n-2), (n-3, 2), (3, n-4), ...
+    for (var s = 0; s < n / 2; s++) {
+      var k = 2 * (s >> 1), sheet = document.createElement('div');
+      sheet.className = 'bk-sheet';
+      sheet.append.apply(sheet, s % 2 ? [boxes[k + 1], boxes[n - 2 - k]] : [boxes[n - 1 - k], boxes[k]]);
+      bk.appendChild(sheet);
+    }
+    document.body.appendChild(bk);
+    document.body.classList.add('booklet-print');
+    // Firefox copies the page for printing right after this, without laying it out first.
+    bk.getBoundingClientRect();
+  }
+  window.addEventListener('beforeprint', function () {
+    clear();
+    var cl = document.body.classList, goldfish = cl.contains('goldfish-on'), bk = cl.contains('booklet-on');
+    if (!(goldfish || bk) || cl.contains('cheat-only')) return;
+    var root = document.documentElement;
+    var paper = PAPERS[document.body.dataset.paper], margin = MARGINS[document.body.dataset.margins];
+    // Printable size in mm, less 1mm so rounding never spills onto another page. A booklet page is half
+    // of a landscape sheet, with the side margin repeated at the fold. Its content is laid out as wide as
+    // a full portrait page and zoomed down to fit (about 60%), so each booklet page holds a little more
+    // than a full page would, and a booklet takes about a quarter of the sheets.
+    var size = { w: paper[0] - 2 * margin[1], h: paper[1] - 2 * margin[0] };
+    if (bk) {
+      var half = { w: (paper[1] - 2 * margin[1] - 1) / 2, h: paper[0] - 2 * margin[0] - 1, gutter: margin[1] };
+      half.zoom = (half.w - half.gutter) / size.w;
+      size = half;
+    }
+    root.style.setProperty('--gf-width', (bk ? (size.w - size.gutter) / size.zoom : size.w) + 'mm');
+    root.classList.add('paginating');
+    var units = collect(bk);
+    root.classList.remove('paginating');
+    if (!bk) units = units.filter(function (u) { return !u.tail; });
+    // Page height in CSS px (before a booklet's zoom), with a little slack for measuring on screen.
+    var starts = plan(units, 0.98 * size.h / (size.zoom || 1) * 96 / 25.4);
+    if (bk) { booklet(units, starts, goldfish, size); return; }
+    starts.slice(1).forEach(function (s, n) {
+      var at = units[s].at;
+      at.classList.add('gf-break');
+      if (n > 1) at.parentNode.insertBefore(tpl.content.cloneNode(true), at);
     });
   });
-  window.addEventListener('afterprint', function () {
-    main.querySelectorAll('.goldfish').forEach(function (el) { el.remove(); });
-    // Rejoin split tables, last split first.
-    splits.reverse().forEach(function (sp) {
-      Array.prototype.forEach.call(sp.rest.querySelectorAll('tr:not(.gf-head)'), function (tr) { sp.from.appendChild(tr); });
-      sp.rest.remove();
-    });
-    splits = [];
-  });
+  window.addEventListener('afterprint', clear);
 })();
 
 // Options: sticker colors, marks and print color, remembered in this browser.
@@ -698,7 +821,7 @@ window.addEventListener('afterprint', function () { document.body.classList.remo
   var DEFAULT_COLORS = ${JSON.stringify(Object.fromEntries(COLORS.map(([c, , hex]) => [c, hex])))};
   var DEFAULT_NAMES = ${JSON.stringify(Object.fromEntries(COLORS.map(([c, name]) => [c, name])))};
   var NO_ROT = { W: 0, Y: 0, R: 0, O: 0, B: 0, G: 0 };
-  var opts = { colors: Object.assign({}, DEFAULT_COLORS), names: Object.assign({}, DEFAULT_NAMES), rot: Object.assign({}, NO_ROT), marks: 'letters', printColor: false, showMoves: false, goldfish: false };
+  var opts = { colors: Object.assign({}, DEFAULT_COLORS), names: Object.assign({}, DEFAULT_NAMES), rot: Object.assign({}, NO_ROT), marks: 'letters', printColor: false, showMoves: false, goldfish: false, booklet: false, paper: 'letter', margins: 'standard' };
   try {
     var saved = JSON.parse(localStorage.getItem(KEY) || 'null');
     if (saved) {
@@ -736,6 +859,9 @@ window.addEventListener('afterprint', function () { document.body.classList.remo
 
   var style = document.createElement('style');
   document.head.appendChild(style);
+  var pageRule = document.createElement('style');
+  pageRule.id = 'page-rule';
+  document.head.appendChild(pageRule);
   // Symbol/letter ink: black on light stickers, white on dark ones.
   function ink(hex) {
     var n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
@@ -745,12 +871,19 @@ window.addEventListener('afterprint', function () { document.body.classList.remo
     style.textContent = ':root,:root[data-theme]{' + Object.keys(opts.colors).map(function (c) {
       return '--' + c + ':' + opts.colors[c] + ';--' + c + '-ink:' + ink(opts.colors[c]);
     }).join(';') + '}';
+    // Goldfish pages and booklets are planned for one paper size and margin, so ask the print dialog for exactly that.
+    var m = MARGINS[opts.margins];
+    pageRule.textContent = opts.goldfish || opts.booklet
+      ? '@page{size:' + opts.paper + (opts.booklet ? ' landscape' : '') + ';margin:' + m[0] + 'mm ' + m[1] + 'mm}' : '';
+    document.body.dataset.paper = opts.paper;
+    document.body.dataset.margins = opts.margins;
     var cl = document.body.classList;
     cl.remove('marks-letters', 'marks-sym', 'marks-none');
     cl.add('marks-' + opts.marks);
     cl.toggle('print-color', !!opts.printColor);
     cl.toggle('show-moves', !!opts.showMoves);
     cl.toggle('goldfish-on', !!opts.goldfish);
+    cl.toggle('booklet-on', !!opts.booklet);
     applyNames();
     // Each symbol's "right way up": rotating the shared definition turns it on every sticker.
     Object.keys(opts.rot).forEach(function (c) {
@@ -780,6 +913,10 @@ window.addEventListener('afterprint', function () { document.body.classList.remo
     document.getElementById('print-color').checked = !!opts.printColor;
     document.getElementById('show-moves').checked = !!opts.showMoves;
     document.getElementById('goldfish').checked = !!opts.goldfish;
+    document.getElementById('booklet').checked = !!opts.booklet;
+    ['paper', 'margins'].forEach(function (k) {
+      document.querySelectorAll('input[name=' + k + ']').forEach(function (el) { el.checked = el.value === opts[k]; });
+    });
   }
   colorInputs.forEach(function (el) {
     el.addEventListener('input', function () { opts.colors[el.dataset.color] = el.value; apply(); });
@@ -790,6 +927,12 @@ window.addEventListener('afterprint', function () { document.body.classList.remo
   document.getElementById('print-color').addEventListener('change', function (e) { opts.printColor = e.target.checked; apply(); });
   document.getElementById('show-moves').addEventListener('change', function (e) { opts.showMoves = e.target.checked; apply(); });
   document.getElementById('goldfish').addEventListener('change', function (e) { opts.goldfish = e.target.checked; apply(); });
+  document.getElementById('booklet').addEventListener('change', function (e) { opts.booklet = e.target.checked; apply(); });
+  ['paper', 'margins'].forEach(function (k) {
+    document.querySelectorAll('input[name=' + k + ']').forEach(function (el) {
+      el.addEventListener('change', function () { opts[k] = el.value; apply(); });
+    });
+  });
   document.getElementById('reset-colors').addEventListener('click', function () {
     opts.colors = Object.assign({}, DEFAULT_COLORS);
     opts.names = Object.assign({}, DEFAULT_NAMES);
